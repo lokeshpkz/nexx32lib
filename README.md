@@ -6,18 +6,18 @@ Nexx32Lib is a high-performance byte scanning library designed for fast and effi
 
 ## Overview
 
-Nexx32Lib enables developers to search for byte patterns, signatures, and hex sequences quickly within large buffers or files. It supports wildcard-based matching and provides a simple API for integrating advanced scanning capabilities into applications.
+Nexx32Lib enables developers to search for byte patterns, signatures, and hex sequences quickly within large buffers or files. It supports wildcard-based matching and provides a simple API for integrating advanced scanning capabilities into Windows applications.
 
 ---
 
 ## Features
 
 * Fast and efficient byte pattern scanning
-* Optimized for large memory regions and files
+* Optimized for large memory regions
 * Supports wildcard and flexible pattern matching
 * Lightweight and easy to integrate
 * Async-based implementation for better performance
-* Suitable for real-time applications
+* Easy-to-use memory read/write functions (Int, Float, Bytes, Strings)
 
 ---
 
@@ -47,26 +47,24 @@ Import the library:
 using Aimguard;
 ```
 
-Initialize:
+Initialize and attach to a process:
 
 ```csharp
 private nexx32 nexx = new nexx32();
 
-public Form1()
+public void ConnectToGame()
 {
-    InitializeComponent();
-
-    nexx32.LabelUpdated += (text) =>
+    // Pass an array of potential process names
+    bool isAttached = nexx.getTask(new string[] { "game_process", "HD-Player" });
+    
+    if (isAttached)
     {
-        if (st.InvokeRequired)
-        {
-            st.Invoke((MethodInvoker)(() => st.Text = text));
-        }
-        else
-        {
-            st.Text = text;
-        }
-    };
+        Console.WriteLine("Successfully attached to process.");
+    }
+    else
+    {
+        Console.WriteLine("Failed to find process.");
+    }
 }
 ```
 
@@ -74,59 +72,46 @@ public Form1()
 
 ## Usage Examples
 
-### Aimbot Example
+### Async Pattern Scanning (AOB Scan)
+
+Scan the memory for a specific byte pattern containing wildcards:
 
 ```csharp
-private async void checkBox2_CheckedChanged(object sender, EventArgs e)
+public async Task ScanMemoryAsync()
 {
-    if (checkBox2.Checked)
+    string pattern = "A1 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 8B 15";
+    IEnumerable<long> addresses = await nexx.ReadMemory(pattern);
+
+    foreach (long addr in addresses)
     {
-        await nexx.EnableAimbot(AoB, readOffset, writeOffset);
-    }
-    else
-    {
-        nexx.DisableAimbot(writeOffset);
+        Console.WriteLine($"Found pattern at: 0x{addr:X}");
     }
 }
 ```
 
-### Alternative Aimbot Example
+### Reading and Writing Memory (Primitives)
 
 ```csharp
-private async void checkBox2_CheckedChanged(object sender, EventArgs e)
+public void UpdatePlayerHealth(long healthAddress)
 {
-    if (checkBox2.Checked)
+    // Read current health (integer)
+    int currentHealth = nexx.ReadInt(healthAddress);
+    
+    if (currentHealth < 100)
     {
-        await nexx.EnableAimbot(Patterns.ScanPatterns[9], 0xd2, 0x9e);
-    }
-    else
-    {
-        nexx.DisableAimbot(0x9e);
+        // Write new health value
+        nexx.WriteMemory(healthAddress, 100);
     }
 }
 ```
 
----
-
-### Enable / Disable Functions
+### Writing Bytes Directly
 
 ```csharp
-private async void checkBox1_CheckedChanged(object sender, EventArgs e)
+public void PatchInstructions(long address)
 {
-    if (checkBox1.Checked)
-    {
-        await nexx.EnableFunction(
-            Patterns.ScanPatterns[0],
-            Patterns.ReplacePatterns[0]
-        );
-    }
-    else
-    {
-        await nexx.DisableFunction(
-            Patterns.ScanPatterns[0],
-            Patterns.ReplacePatterns[0]
-        );
-    }
+    // Overwrite memory with raw hex bytes (e.g., NOP instructions)
+    bool success = nexx.WriteMemory(address, "90 90 90 90 90");
 }
 ```
 
@@ -134,13 +119,16 @@ private async void checkBox1_CheckedChanged(object sender, EventArgs e)
 
 ## API Overview
 
-| Method                                         | Description                                 |
-| ---------------------------------------------- | ------------------------------------------- |
-| EnableAimbot(pattern, readOffset, writeOffset) | Enables aimbot using pattern scanning       |
-| DisableAimbot(writeOffset)                     | Disables aimbot                             |
-| EnableFunction(scanPattern, replacePattern)    | Enables a feature using pattern replacement |
-| DisableFunction(scanPattern, replacePattern)   | Disables the feature                        |
-| LabelUpdated                                   | Event for UI updates                        |
+| Method                                      | Description                                              |
+| ------------------------------------------- | -------------------------------------------------------- |
+| `getTask(string[] processNames)`            | Attaches to the target process by name                   |
+| `ReadMemory(string bytePattern)`            | Asynchronously scans for a byte pattern (AOB/Signature)  |
+| `WriteMemory(long address, string bytes)`   | Writes a hexadecimal byte pattern string to an address   |
+| `WriteMemory(long address, int value)`      | Writes an integer value to an address                    |
+| `ReadInt(long address)`                     | Reads a 32-bit integer from memory                       |
+| `ReadFloat(long address)`                   | Reads a floating-point value from memory                 |
+| `ReadString(long address, int size)`        | Reads a string of specified size from memory             |
+| `ReadAddress(string code, long length)`     | Reads bytes using pointer paths (e.g. "base+0x20")       |
 
 ---
 
@@ -148,34 +136,25 @@ private async void checkBox1_CheckedChanged(object sender, EventArgs e)
 
 Nexx32Lib is designed with performance in mind:
 
-* Optimized scanning algorithms
-* Low memory overhead
-* Async execution for non-blocking operations
-* Suitable for large-scale scanning
-
----
-
-## Use Cases
-
-* Memory scanning tools
-* Game modding utilities
-* Reverse engineering tools
-* Signature detection systems
-* Binary analysis
+* Optimized scanning algorithms utilizing multi-threading
+* Background caching of readable memory regions
+* Async execution for non-blocking UI operations
+* Suitable for large-scale and continuous memory scanning
 
 ---
 
 ## Requirements
 
 * .NET Framework / .NET Core
-* Windows environment recommended
+* Windows environment (relies on kernel32.dll for Windows API memory functions)
+* Administrative privileges (needed for `OpenProcess` depending on the target process)
 
 ---
 
 ## Contributing
 
 1. Fork the repository
-2. Create a new branch
+2. Create a new branch for your feature
 3. Make your changes
 4. Submit a pull request
 
