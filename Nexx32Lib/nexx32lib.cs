@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -126,6 +126,12 @@ namespace Aimguard
 
         public const uint PAGE_READWRITE = 4u;
 
+        /// <summary>
+        /// Attaches and opens a handle to the desired target process by matching process names.
+        /// Must be called before performing any memory scanning or read/write operations.
+        /// </summary>
+        /// <param name="processNames">An array of possible process names to attach to (e.g. ["HD-Player"]).</param>
+        /// <returns>True if successfully attached and opened handle.</returns>
         public bool getTask(string[] processNames)
         {
             processId = 0;
@@ -172,12 +178,20 @@ namespace Aimguard
             }
         }
 
-        public async Task<IEnumerable<long>> Trace(string bytePattern)
+        /// <summary>
+        /// Asynchronously scans the entire process memory to find a specific byte pattern (AOB/Signature scan).
+        /// </summary>
+        /// <param name="bytePattern">The hexadecimal byte pattern to search for, supporting wildcards (e.g., "A1 ?? ?? B2").</param>
+        /// <returns>A collection of matching long memory addresses where the pattern was found.</returns>
+        public async Task<IEnumerable<long>> ReadMemory(string bytePattern)
         {
-            return await TraceBytes(bytePattern);
+            return await ReadMemoryInternal(bytePattern);
         }
 
-        private async Task<IEnumerable<long>> TraceBytes(string pattern)
+        /// <summary>
+        /// Internal background engine that performs parallel memory page reading and pattern matching.
+        /// </summary>
+        private async Task<IEnumerable<long>> ReadMemoryInternal(string pattern)
         {
             PatternData patternData = GetBytesFromPattern(pattern);
             List<long> addressRet = new List<long>();
@@ -242,8 +256,13 @@ namespace Aimguard
             return patternData;
         }
 
-
-        public bool SetBytes(long address, string bytePattern)
+        /// <summary>
+        /// Directly writes a raw hexadecimal byte pattern to a given long physical address.
+        /// </summary>
+        /// <param name="address">The direct physical memory address as a long.</param>
+        /// <param name="bytePattern">The hex byte pattern/array string to write.</param>
+        /// <returns>True if writing was successful, false otherwise.</returns>
+        public bool WriteMemory(long address, string bytePattern)
         {
             try
             {
@@ -255,8 +274,13 @@ namespace Aimguard
             }
             return false;
         }
-
-        public bool SetBytes(long address, int bytePattern)
+        /// <summary>
+        /// Directly writes an integer value to a given long physical address.
+        /// </summary>
+        /// <param name="address">The direct physical memory address as a long.</param>
+        /// <param name="bytePattern">The integer value to write.</param>
+        /// <returns>True if writing was successful, false otherwise.</returns>
+        public bool WriteMemory(long address, int bytePattern)
         {
             byte[] bytes = BitConverter.GetBytes(bytePattern);
             return WriteProcessMemory(_processHandle, (IntPtr)address, bytes, (IntPtr)bytes.Length, IntPtr.Zero);
@@ -372,7 +396,15 @@ namespace Aimguard
             return stringBuilder.ToString();
         }
 
-        public byte[] TraceHead(string code, long length, string file = "")
+        /// <summary>
+        /// Reads a specific number of bytes from a target memory address.
+        /// The address is resolved from a pointer path string (e.g., "base+0x20").
+        /// </summary>
+        /// <param name="code">The pointer path string resolving to the memory address.</param>
+        /// <param name="length">The number of bytes to read.</param>
+        /// <param name="file">Optional configuration file to load address base from.</param>
+        /// <returns>An array containing the read memory bytes, or null if reading failed.</returns>
+        public byte[] ReadAddress(string code, long length, string file = "")
         {
             byte[] array = new byte[length];
             UIntPtr code2 = this.GetCode(code, file, 8);
@@ -805,7 +837,17 @@ namespace Aimguard
             }
             return result;
         }
-        public bool SetHeadBytes(string code, string type, string write, string file = "", Encoding stringEncoding = null)
+        /// <summary>
+        /// Smart Writer: Writes specific data types (int, float, double, string, bytes) to a pointer-resolved memory address.
+        /// Automatically parses and converts the string value based on the specified type argument.
+        /// </summary>
+        /// <param name="code">The pointer path string resolving to the target memory address.</param>
+        /// <param name="type">The type of data to write ("int", "float", "double", "bytes", "string", etc.).</param>
+        /// <param name="write">The value to write, provided as a string.</param>
+        /// <param name="file">Optional configuration file.</param>
+        /// <param name="stringEncoding">Optional encoding to use if writing a string type.</param>
+        /// <returns>True if writing was successful, false otherwise.</returns>
+        public bool WriteMemory(string code, string type, string write, string file = "", Encoding stringEncoding = null)
         {
             byte[] array = new byte[4];
             int num = 4;
@@ -944,8 +986,8 @@ namespace Aimguard
             bool flag = !this.IsAdmin();
             if (flag)
             {
-                Debug.WriteLine("WARNING: You are NOT running this program as admin! Visit https://discord.com/invite/B7TmWxdgpj");
-                notify("WARNING: You are NOT running this program as admin! For More Help Visit https://discord.com/invite/B7TmWxdgpj");
+                Debug.WriteLine("WARNING: You are NOT running this program as admin! Visit https://discord.com/invite/ZzDhKgACbh");
+                notify("WARNING: You are NOT running this program as admin! For More Help Visit https://discord.com/invite/ZzDhKgACbh");
             }
             bool flag2 = pid <= 0;
             bool result;
@@ -1024,176 +1066,7 @@ namespace Aimguard
         }
 
 
-        //Definitions for functions
-
-        public static event Action<string> LabelUpdated;
-        public static string TaskId;
-        public static bool muteBeep = false;
-        private string[] TaskName = { "HD-Player" };
-
-        private Dictionary<long, byte[]> originalValues = new Dictionary<long, byte[]>();
-
-        // aimbot
-        public async Task EnableAimbot(string scanPattern, long readOffset, long writeOffset)
-        {
-            try
-            {
-                bool success = getTask(TaskName);
-                if (!success)
-                {
-                    LabelUpdated?.Invoke("Process not found");
-                    return;
-                }
-
-                int proc = Process.GetProcessesByName("HD-Player")[0].Id;
-                OpenProcess(proc);
-                OpenProcess(Convert.ToInt32(TaskId));
-                LabelUpdated?.Invoke("Activating...");
-
-                IEnumerable<long> longs = await Trace(scanPattern);
-                bool found = false;
-
-                if (longs == null)
-                {
-                    LabelUpdated?.Invoke("Only Work Ingame. No Entities Found");
-                }
-                else
-                {
-                    foreach (long num in longs)
-                    {
-                        // Read original bytes at the specified readOffset
-                        byte[] originalBytes = TraceHead((num + writeOffset).ToString("X"), 4);
-                        originalValues[num] = originalBytes;
-
-                        // Read value from writeOffset
-                        byte[] valueBytes = TraceHead((num + readOffset).ToString("X"), 4);
-
-                        // Write new value back
-                        SetHeadBytes((num + writeOffset).ToString("X"), "int", BitConverter.ToInt32(valueBytes, 0).ToString());
-
-                        found = true;
-                    }
-                }
-
-                if (found)
-                {
-                    if (!muteBeep) Console.Beep(400, 500);
-                    LabelUpdated?.Invoke("Activated");
-                }
-                else
-                {
-                    if (!muteBeep) Console.Beep(400, 500);
-                    LabelUpdated?.Invoke("Failed");
-                }
-            }
-            catch (Exception ex)
-            {
-                LabelUpdated?.Invoke("Error: " + ex.Message);
-            }
-        }
-
-        public void DisableAimbot(long writeOffset)
-        {
-            try
-            {
-                OpenProcess(Convert.ToInt32(TaskId));
-                foreach (var entity in originalValues)
-                {
-                    SetHeadBytes((entity.Key + writeOffset).ToString("X"), "int", BitConverter.ToInt32(entity.Value, 0).ToString());
-                }
-                originalValues.Clear();
-                CloseProcess();
-
-                if (!muteBeep) Console.Beep(400, 500);
-                LabelUpdated?.Invoke("Deactivated");
-            }
-            catch (Exception ex)
-            {
-                LabelUpdated?.Invoke("Error: " + ex.Message);
-            }
-        }
-
-        // enable disable
-        public async Task EnableFunction(string scanPattern, string replacePattern)
-        {
-            await ToggleBytes(scanPattern, replacePattern, true);
-        }
-
-        public async Task DisableFunction(string scanPattern, string replacePattern)
-        {
-            await ToggleBytes(scanPattern, replacePattern, false);
-        }
-
-        private Dictionary<string, List<long>> scannedAddresses = new Dictionary<string, List<long>>();
-
-        public async Task ToggleBytes(string scanPattern, string replacePattern, bool activate)
-        {
-            bool success = getTask(TaskName);
-            if (!success)
-            {
-                LabelUpdated?.Invoke("Process not found");
-                return;
-            }
-
-            try
-            {
-                await Task.Run(async () =>
-                {
-                    LabelUpdated?.Invoke(activate ? "Activating.." : "Deactivating..");
-
-                    List<long> result;
-
-                    if (activate)
-                    {
-                        // Scan only when activating
-                        IEnumerable<long> scannedResult = await Trace(scanPattern);
-                        if (scannedResult == null || !scannedResult.Any())
-                        {
-                            LabelUpdated?.Invoke("Failed");
-                            return;
-                        }
-
-                        result = scannedResult.ToList();
-
-                        // Store result for future deactivation
-                        scannedAddresses[scanPattern] = result;
-                    }
-                    else
-                    {
-                        // Use stored addresses instead of scanning again
-                        if (!scannedAddresses.TryGetValue(scanPattern, out result) || result.Count == 0)
-                        {
-                            LabelUpdated?.Invoke("Failed");
-                            return;
-                        }
-                    }
-
-                    foreach (long id in result)
-                    {
-                        bool setSuccess = SetBytes(id, activate ? replacePattern : scanPattern);
-                        if (!setSuccess)
-                        {
-                            LabelUpdated?.Invoke($"Failed to update memory at ID: {id}");
-                        }
-                        if (!muteBeep) Console.Beep(400, 500);
-                    }
-
-                    LabelUpdated?.Invoke(activate ? "Activated" : "Deactivated");
-
-                    // If deactivating, clear stored addresses
-                    if (!activate)
-                    {
-                        scannedAddresses.Remove(scanPattern);
-                    }
-                });
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error: {ex.Message}", "Exception", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                LabelUpdated?.Invoke("Error");
-            }
-        }
-
+        
 
         private Dictionary<string, IntPtr> modules = new Dictionary<string, IntPtr>();
         private ProcessModule mainModule;
